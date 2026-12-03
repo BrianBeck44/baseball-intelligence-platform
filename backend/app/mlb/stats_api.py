@@ -17,6 +17,12 @@ from urllib.request import Request, urlopen
 PEOPLE_URL = "https://statsapi.mlb.com/api/v1/people"
 TEAMS_URL = "https://statsapi.mlb.com/api/v1/teams"
 _PLAYER_ID_BATCH_SIZE = 100
+HTTP_TIMEOUT_SECONDS = 10
+_HEADSHOT_URL_TEMPLATE = (
+    "https://img.mlbstatic.com/mlb-photos/image/upload/"
+    "d_people:generic:headshot:67:current.png/"
+    "w_213,q_auto:best/v1/people/{mlb_player_id}/headshot/67/current"
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +35,25 @@ class MlbPlayer:
 class MlbTeam:
     code: str
     name: str
+
+
+@dataclass(frozen=True)
+class MlbPersonDetails:
+    mlb_player_id: int
+    full_name: str | None
+    primary_number: str | None
+    birth_date: str | None
+    birth_city: str | None
+    birth_state_province: str | None
+    birth_country: str | None
+    height: str | None
+    weight: int | None
+    current_age: int | None
+    mlb_debut_date: str | None
+    bats: str | None
+    throws: str | None
+    primary_position: str | None
+    primary_position_abbreviation: str | None
 
 
 class MlbStatsApiError(ValueError):
@@ -51,6 +76,25 @@ def fetch_mlb_players(player_ids: Collection[int]) -> list[MlbPlayer]:
         payload = _get_json(_people_url(batch))
         players.extend(_parse_people(payload))
     return players
+
+
+def mlb_headshot_url(mlb_player_id: int) -> str:
+    """Return the official MLB headshot URL for a person ID.
+
+    The image CDN is independent of the Stats API. Missing photos still
+    resolve to MLB's generic silhouette via the URL's default image.
+    """
+    return _HEADSHOT_URL_TEMPLATE.format(mlb_player_id=mlb_player_id)
+
+
+def fetch_mlb_person_details(mlb_player_id: int) -> MlbPersonDetails:
+    """Return biographical details for one MLB person ID.
+
+    Issues a single ``GET /api/v1/people/{id}`` request and does not
+    retry. Optional fields are null when the Stats API omits them.
+    """
+    payload = _get_json(f"{PEOPLE_URL}/{mlb_player_id}")
+    return _parse_person_details(payload, mlb_player_id)
 
 
 def fetch_mlb_teams(
@@ -162,9 +206,11 @@ def _get_json(url: str) -> object:
         method="GET",
     )
     try:
-        with urlopen(request) as response:
+        with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
             status_code = getattr(response, "status", None)
             body = response.read()
+    except TimeoutError as exc:
+        raise OSError("MLB Stats API request timed out.") from exc
     except HTTPError as exc:
         raise OSError(
             f"MLB Stats API request failed with HTTP {exc.code}."
@@ -186,20 +232,7 @@ def _get_json(url: str) -> object:
 
 
 def _parse_people(payload: object) -> list[MlbPlayer]:
-    if not isinstance(payload, dict):
-        raise MlbStatsApiError(
-            "MLB Stats API people response must be a JSON object."
-        )
-
-    if "people" not in payload:
-        raise MlbStatsApiError(
-            "MLB Stats API people response is missing the 'people' field."
-        )
-
-    people = payload["people"]
-    if not isinstance(people, list):
-        raise MlbStatsApiError("MLB Stats API 'people' field must be a list.")
-
+    people = _people_list(payload)
     return [_parse_person(record, index) for index, record in enumerate(people)]
 
 
@@ -222,6 +255,95 @@ def _parse_person(record: object, index: int) -> MlbPlayer:
         )
 
     return MlbPlayer(mlb_player_id=player_id, full_name=full_name)
+
+
+def _parse_person_details(
+    payload: object,
+    requested_mlb_player_id: int,
+) -> MlbPersonDetails:
+    people = _people_list(payload)
+    if not people:
+        raise MlbStatsApiError(
+            "MLB Stats API people response did not include a person."
+        )
+
+    record = people[0]
+    if not isinstance(record, dict):
+        raise MlbStatsApiError("MLB Stats API person must be an object.")
+
+    player_id = record.get("id")
+    if isinstance(player_id, bool) or not isinstance(player_id, int):
+        player_id = requested_mlb_player_id
+    primary_position = record.get("primaryPosition")
+    position_name = None
+    position_abbreviation = None
+    if isinstance(primary_position, dict):
+        position_name = _optional_str(primary_position.get("name"))
+        position_abbreviation = _optional_str(
+            primary_position.get("abbreviation")
+        )
+
+    return MlbPersonDetails(
+        mlb_player_id=player_id,
+        full_name=_optional_str(record.get("fullName")),
+        primary_number=_optional_number_string(record.get("primaryNumber")),
+        birth_date=_optional_str(record.get("birthDate")),
+        birth_city=_optional_str(record.get("birthCity")),
+        birth_state_province=_optional_str(record.get("birthStateProvince")),
+        birth_country=_optional_str(record.get("birthCountry")),
+        height=_optional_str(record.get("height")),
+        weight=_optional_int(record.get("weight")),
+        current_age=_optional_int(record.get("currentAge")),
+        mlb_debut_date=_optional_str(record.get("mlbDebutDate")),
+        bats=_coded_description(record.get("batSide")),
+        throws=_coded_description(record.get("pitchHand")),
+        primary_position=position_name,
+        primary_position_abbreviation=position_abbreviation,
+    )
+
+
+def _people_list(payload: object) -> list[object]:
+    if not isinstance(payload, dict):
+        raise MlbStatsApiError(
+            "MLB Stats API people response must be a JSON object."
+        )
+    if "people" not in payload:
+        raise MlbStatsApiError(
+            "MLB Stats API people response is missing the 'people' field."
+        )
+    people = payload["people"]
+    if not isinstance(people, list):
+        raise MlbStatsApiError("MLB Stats API 'people' field must be a list.")
+    return people
+
+
+def _coded_description(value: object) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    description = _optional_str(value.get("description"))
+    if description is not None:
+        return description
+    return _optional_str(value.get("code"))
+
+
+def _optional_str(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _optional_number_string(value: object) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    return _optional_str(value)
+
+
+def _optional_int(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
 
 
 def _parse_teams(payload: object) -> list[MlbTeam]:

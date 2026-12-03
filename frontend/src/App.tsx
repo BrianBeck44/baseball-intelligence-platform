@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { CaOpsAnalyticsDashboardPage } from "./components/CaOpsAnalyticsDashboardPage";
 import { PlayerComparisonPage } from "./components/PlayerComparisonPage";
-import { PlayerGameHistoryPage } from "./components/PlayerGameHistoryPage";
+import { PlayerProfilePage } from "./components/PlayerProfilePage";
 
 type AppView = "history" | "comparison" | "caOpsDashboard";
 
@@ -18,7 +18,7 @@ function App() {
           aria-current={view === "history" ? "page" : undefined}
           onClick={() => setView("history")}
         >
-          Player Game History
+          Player Profile
         </button>
         <button
           type="button"
@@ -37,7 +37,7 @@ function App() {
           CA-OPS Analytics Dashboard
         </button>
       </nav>
-      {view === "history" ? <PlayerGameHistoryPage /> : null}
+      {view === "history" ? <PlayerProfilePage /> : null}
       {view === "comparison" ? <PlayerComparisonPage /> : null}
       {view === "caOpsDashboard" ? <CaOpsAnalyticsDashboardPage /> : null}
     </>

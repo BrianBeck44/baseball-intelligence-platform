@@ -10,12 +10,14 @@ from sqlalchemy.engine import Connection
 from app.api.schemas import (
     PlayerGameHistoryResponse,
     PlayerListResponse,
+    PlayerProfileResponse,
     PlayerSeasonBattingResponse,
     PlayerSeasonCaOpsResponse,
 )
 from app.core.db import get_connection
 from app.services.lookups import get_players_for_season
 from app.services.player_games import PlayerNotFoundError, get_player_game_history
+from app.services.player_profile import get_player_profile_response
 from app.services.player_season_batting import get_player_season_batting_response
 from app.services.player_season_ca_ops import get_player_season_ca_ops_response
 
@@ -37,6 +39,26 @@ def read_players(
         season_id=season_id,
         team_id=team_id,
     )
+
+
+@router.get("/{player_id}/profile", response_model=PlayerProfileResponse)
+def read_player_profile(
+    player_id: Annotated[int, Path(ge=1)],
+    season_id: Annotated[int, Query(ge=1)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> PlayerProfileResponse:
+    """Return a player's season profile from analytics and optional MLB bio."""
+    try:
+        return get_player_profile_response(
+            connection,
+            player_id=player_id,
+            season_id=season_id,
+        )
+    except PlayerNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Player not found",
+        ) from exc
 
 
 @router.get("/{player_id}/games", response_model=PlayerGameHistoryResponse)

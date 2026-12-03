@@ -116,3 +116,63 @@ class SeasonCaOpsAnalyticsResponse(BaseModel):
     season_id: int
     season_year: int | None
     players: list[PlayerSeasonCaOpsResponse]
+
+
+class PlayerProfileBiography(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    available: bool
+    primary_number: str | None
+    birth_date: str | None
+    birth_place: str | None
+    height: str | None
+    weight: int | None
+    current_age: int | None
+    mlb_debut_date: str | None
+    bats: str | None
+    throws: str | None
+    primary_position: str | None
+    primary_position_abbreviation: str | None
+    summary: str | None
+
+
+class PlayerProfileBattingSplit(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    games: int
+    plate_appearances: int
+    at_bats: int
+    hits: int
+    singles: int
+    doubles: int
+    triples: int
+    home_runs: int
+    walks: int
+    hit_by_pitch: int
+    strikeouts: int
+    sacrifice_flies: int
+    sacrifice_bunts: int
+    batting_average: float | None
+    on_base_percentage: float | None
+    slugging_percentage: float | None
+    ops: float | None
+
+
+class PlayerProfileResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    player_id: int
+    mlb_player_id: int
+    full_name: str
+    headshot_url: str | None
+    season_id: int
+    season_year: int | None
+    team_id: int | None
+    team_name: str | None
+    biography: PlayerProfileBiography
+    season_batting: PlayerSeasonBattingResponse
+    ca_ops: PlayerSeasonCaOpsResponse
+    home_away_splits: list[PlayerProfileBattingSplit]
+    vs_pitcher_hand_splits: list[PlayerProfileBattingSplit]
+    games: list[PlayerGameRecord]

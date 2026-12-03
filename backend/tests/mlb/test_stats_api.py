@@ -8,11 +8,15 @@ from urllib.request import Request
 import pytest
 
 from app.mlb.stats_api import (
+    HTTP_TIMEOUT_SECONDS,
+    MlbPersonDetails,
     MlbPlayer,
     MlbStatsApiError,
     MlbTeam,
+    fetch_mlb_person_details,
     fetch_mlb_players,
     fetch_mlb_teams,
+    mlb_headshot_url,
 )
 
 
@@ -462,3 +466,78 @@ def test_team_empty_name_raises():
     ):
         with pytest.raises(MlbStatsApiError):
             fetch_mlb_teams(["LAA"], [])
+
+
+def test_person_details_parses_optional_biographical_fields():
+    payload = _people_payload(
+        [
+            {
+                "id": 592450,
+                "fullName": "Aaron Judge",
+                "primaryNumber": "99",
+                "birthDate": "1992-04-26",
+                "birthCity": "Linden",
+                "birthStateProvince": "CA",
+                "birthCountry": "USA",
+                "height": "6' 7\"",
+                "weight": 282,
+                "currentAge": 34,
+                "mlbDebutDate": "2016-08-13",
+                "batSide": {"code": "R", "description": "Right"},
+                "pitchHand": {"code": "R", "description": "Right"},
+                "primaryPosition": {
+                    "code": "9",
+                    "name": "Outfielder",
+                    "abbreviation": "RF",
+                },
+            }
+        ]
+    )
+
+    with patch(
+        "app.mlb.stats_api.urlopen",
+        return_value=_urlopen_context(payload),
+    ) as mock_urlopen:
+        result = fetch_mlb_person_details(592450)
+
+    mock_urlopen.assert_called_once()
+    request = mock_urlopen.call_args.args[0]
+    assert request.full_url == "https://statsapi.mlb.com/api/v1/people/592450"
+    assert mock_urlopen.call_args.kwargs["timeout"] == HTTP_TIMEOUT_SECONDS
+    assert result == MlbPersonDetails(
+        mlb_player_id=592450,
+        full_name="Aaron Judge",
+        primary_number="99",
+        birth_date="1992-04-26",
+        birth_city="Linden",
+        birth_state_province="CA",
+        birth_country="USA",
+        height="6' 7\"",
+        weight=282,
+        current_age=34,
+        mlb_debut_date="2016-08-13",
+        bats="Right",
+        throws="Right",
+        primary_position="Outfielder",
+        primary_position_abbreviation="RF",
+    )
+
+
+def test_person_details_does_not_retry_on_timeout():
+    with patch(
+        "app.mlb.stats_api.urlopen",
+        side_effect=TimeoutError,
+    ) as mock_urlopen:
+        with pytest.raises(OSError, match="timed out"):
+            fetch_mlb_person_details(592450)
+
+    mock_urlopen.assert_called_once()
+    assert mock_urlopen.call_args.kwargs["timeout"] == HTTP_TIMEOUT_SECONDS
+
+
+def test_headshot_url_is_constructed_from_mlb_player_id():
+    assert mlb_headshot_url(592450) == (
+        "https://img.mlbstatic.com/mlb-photos/image/upload/"
+        "d_people:generic:headshot:67:current.png/"
+        "w_213,q_auto:best/v1/people/592450/headshot/67/current"
+    )
